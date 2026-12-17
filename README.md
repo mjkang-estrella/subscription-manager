@@ -43,7 +43,7 @@ Each browser starts in an isolated **Demo** workspace, identified by a random Ht
 
 An outside assistant can read and upsert one Personal workspace with a bearer key. The key is created in Workspace settings (next to the recovery code), shown once, and stored only as a SHA-256 hash in Convex. Creating a new key revokes the previous one. The hash is bound to that workspace, so a key cannot read or write any other workspace.
 
-The sync API is a Convex HTTP action. After you deploy Convex, the base URL is `CONVEX_SITE_URL` (the `*.convex.site` address, not the `*.convex.cloud` address).
+The sync API is a Convex HTTP action. Production’s base URL is the deployment’s `https://<name>.convex.site` origin. The Vercel build prints it as `Convex sync endpoint`.
 
 ```
 GET  $CONVEX_SITE_URL/sync/subscriptions
@@ -168,9 +168,9 @@ The Personal workspace screen still reads and edits through the existing app. Wh
 | `EXA_API_KEY` | On-demand pricing and alternative research |
 | `PUBLIC_APP_URL` | Public origin for controlled merchants and calendar links; Vercel production URL is the fallback |
 | `COOKIE_SECURE` | Set `true` on HTTPS deployments |
-| `CONVEX_URL` | Convex cloud URL for the sync deployment |
-| `CONVEX_SITE_URL` | Convex HTTP actions URL (`https://<name>.convex.site`) |
-| `CONVEX_BRIDGE_SECRET` | Shared secret so Folio can mint, revoke, and read sync data for the signed-in workspace. Set the same value in Convex. Not the agent key |
+| `CONVEX_DEPLOY_KEY` | Production Convex deploy key. When set, the Vercel build deploys Convex. Previews and local builds omit it and still succeed |
+| `CONVEX_BRIDGE_SECRET` | Shared secret so Folio can mint, revoke, and read sync data. Set it on Vercel; the production build copies it into Convex. Not the agent key |
+| `CONVEX_URL`, `CONVEX_SITE_URL` | Optional. The production build derives both from the Convex deploy and writes them for the API function |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Gmail read-only OAuth |
 | `GOOGLE_REDIRECT_URI` | Exact registered Gmail OAuth callback |
 
@@ -182,13 +182,7 @@ Without `DATABASE_URL`, local development uses file-backed workspaces and in-mem
 
 ## Vercel
 
-The Vite frontend is served from the CDN. `api/index.ts` exports the Express API, with a 300-second function limit in `vercel.json`.
-
-```sh
-vercel link
-# Configure production variables listed above, including COOKIE_SECURE=true.
-vercel --prod
-```
+The Vite frontend is served from the CDN. `api/index.ts` exports the Express API, with a 300-second function limit in `vercel.json`. Merging to `main` deploys production. The build command is `npx tsx scripts/vercel-build.ts`: with `CONVEX_DEPLOY_KEY` it deploys Convex and then builds the app; without that key the app build still succeeds.
 
 Secrets, local data, test artifacts and skill directories are excluded from deployment. The temporary tunnel's `PREVIEW_ACCESS_TOKEN` is not part of production. For Gmail, enable the Gmail API, configure a consent screen/test user, and register `https://YOUR_DOMAIN/api/gmail/callback`; the scope is `gmail.readonly`.
 
@@ -233,13 +227,17 @@ On Vercel, approved jobs continue via `waitUntil`. This is not a durable job que
 
 React, TypeScript, Vite, Express, Neon Postgres, Convex, Mastra, Neon AI Gateway, Kernel, Exa, Assistant UI and Lucide. The established green design, bundled real company logos and composition donut are preserved. The earlier Impeccable report is in [docs/impeccable-audit.md](docs/impeccable-audit.md).
 
-### Convex and Vercel before sync works in production
+### Convex on Vercel
 
-The site keeps deploying from this repo on Vercel. Sync does not run until Convex is connected:
+Merging to `main` deploys Folio and Convex together. No local CLI is required.
 
-1. Install the Convex CLI if needed and run `npx convex dev` in this repo (or `npx convex deploy` with a `CONVEX_DEPLOY_KEY`). Create a Convex project when asked. That writes `convex/_generated` and prints the deployment URLs.
-2. In the Convex dashboard, set `CONVEX_BRIDGE_SECRET` to a long random string (at least 16 characters).
-3. On the Vercel project, set `CONVEX_URL` (`https://<name>.convex.cloud`), `CONVEX_SITE_URL` (`https://<name>.convex.site`), and the same `CONVEX_BRIDGE_SECRET`. Redeploy so the Personal workspace can create a key.
-4. Open Folio, start Personal, and in Workspace choose **Create sync key**. Copy it once into the assistant’s secret store. The assistant calls `$CONVEX_SITE_URL/sync/subscriptions` with `Authorization: Bearer <key>`.
+Set these two variables on the Vercel project, for Production:
 
-`CONVEX_DEPLOY_KEY` is only for deploying Convex from CI. It is not read by the app. Do not commit either secret.
+| Variable | Value |
+| --- | --- |
+| `CONVEX_DEPLOY_KEY` | Production deploy key from the Convex dashboard |
+| `CONVEX_BRIDGE_SECRET` | A long random string, at least 16 characters |
+
+The production build runs `npx convex deploy`, copies `CONVEX_BRIDGE_SECRET` into that Convex deployment, and writes `CONVEX_URL` and `CONVEX_SITE_URL` for the API function. Preview and local builds do not have the deploy key, so they skip Convex and still succeed. Do not commit either secret. The bridge secret is not the agent sync key, and the build does not print it.
+
+After that deploy, open Folio, start Personal, and in Workspace choose **Create sync key**. Copy it once into the assistant’s secret store. The assistant calls the sync endpoint printed in the Vercel build log.

@@ -3,16 +3,17 @@ import { paymentLabelError } from "../shared/ledger.js";
 import { mergeAgentSubscriptions } from "../shared/present.js";
 import type { PublicSubscription } from "../shared/syncApi.js";
 import type { Subscription, Workspace } from "../shared/types.js";
+import { convexEndpoints } from "./convexRuntime.js";
 
 export function convexConfigured() {
   return Boolean(
-    process.env.CONVEX_SITE_URL &&
+    convexEndpoints().siteUrl &&
       (process.env.CONVEX_BRIDGE_SECRET ?? "").length >= 16,
   );
 }
 
 function site() {
-  return process.env.CONVEX_SITE_URL!.replace(/\/$/, "");
+  return convexEndpoints().siteUrl;
 }
 
 async function bridge(path: string, init: RequestInit = {}) {

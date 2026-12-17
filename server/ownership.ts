@@ -88,7 +88,7 @@ router.post("/api/workspace/sync-token", async (_req, res) => {
   if (!convexConfigured())
     return res.status(503).json({
       error:
-        "Agent sync needs CONVEX_SITE_URL and CONVEX_BRIDGE_SECRET before a key can be created.",
+        "Agent sync is not configured. Production needs CONVEX_DEPLOY_KEY and CONVEX_BRIDGE_SECRET on Vercel.",
     });
   const data = await load(res.locals.workspace);
   if (data.mode !== "personal")
