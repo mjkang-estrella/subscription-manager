@@ -4,8 +4,10 @@ import {
   authorizedRead,
   authorizedWrite,
   createMemoryBackend,
+  eachProofItem,
   mintWorkspaceToken,
 } from "../shared/syncApi.js";
+import { assistantPatchSchema } from "../shared/fields.js";
 
 const row = (externalId: string, name: string, extra: Record<string, unknown> = {}) => ({
   externalId,
@@ -137,6 +139,33 @@ test("a full sync marks absent rows removed and an explicit delete drops the row
     (await backend.store.list("workspace-a")).some((row) => row.externalId === "drop"),
     false,
   );
+});
+
+test("a malformed proof row does not abort the rest of the batch", () => {
+  const seen: unknown[] = [];
+  eachProofItem(
+    {
+      subscriptions: [
+        null,
+        { proof: "not-a-list" },
+        { proof: [{ imageBase64: "abc" }] },
+        { name: "Ok" },
+      ],
+    },
+    (item) => seen.push(item.imageBase64),
+  );
+  assert.deepEqual(seen, ["abc"]);
+});
+
+test("blank access and resume dates are omitted instead of rejected", () => {
+  const parsed = assistantPatchSchema.parse({
+    resumeDate: "",
+    endDate: "",
+    status: "active",
+  });
+  assert.equal(parsed.resumeDate, undefined);
+  assert.equal(parsed.endDate, undefined);
+  assert.equal(parsed.status, "active");
 });
 
 test("a revoked key stops working and the raw key is not stored", async () => {

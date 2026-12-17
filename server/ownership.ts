@@ -15,7 +15,7 @@ import {
   convexConfigured,
   mintSyncToken,
   revokeSyncToken,
-  withAgentSubscriptions,
+  loadPresented,
 } from "./agentSync.js";
 const router = Router();
 let merchantCleanup: ((workspace: string) => Promise<unknown>) | undefined;
@@ -52,14 +52,7 @@ router.get("/api/workspace/export", async (_req, res) => {
     "Content-Disposition",
     'attachment; filename="folio-workspace.json"',
   );
-  res.json(
-    exportBackup(
-      await withAgentSubscriptions(
-        res.locals.workspace,
-        await load(res.locals.workspace),
-      ),
-    ),
-  );
+  res.json(exportBackup(await loadPresented(res.locals.workspace)));
 });
 router.post("/api/workspace/import", async (req, res) => {
   const b = z
@@ -131,7 +124,7 @@ router.post("/api/workspace/restore", async (req, res) => {
       .status(401)
       .json({ error: "This recovery code is invalid or has been replaced." });
   setCookie(res, workspace);
-  res.json(await withAgentSubscriptions(workspace, await load(workspace)));
+  res.json(await loadPresented(workspace));
 });
 router.delete("/api/workspace", async (req, res) => {
   z.object({ confirm: z.literal(true) }).parse(req.body);
@@ -165,6 +158,6 @@ router.get("/api/calendar/:token.ics", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res
     .type("text/calendar; charset=utf-8")
-    .send(calendarFeed(await load(workspace)));
+    .send(calendarFeed(await loadPresented(workspace)));
 });
 export default router;

@@ -23,6 +23,10 @@ export const calendarDate = z
       new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v,
     "Use a real calendar date (YYYY-MM-DD).",
   );
+const optionalDate = z
+  .union([calendarDate, z.literal("")])
+  .optional()
+  .transform((v) => (v ? v : undefined));
 const timestamp = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
@@ -114,8 +118,8 @@ const status = z.enum(SUBSCRIPTION_STATUSES);
 /** Fields the Personal form and the agent may both set. All optional. */
 export const assistantPatchSchema = z.object({
   status: status.optional(),
-  resumeDate: calendarDate.optional(),
-  endDate: calendarDate.optional(),
+  resumeDate: optionalDate,
+  endDate: optionalDate,
   verification: z.enum(["verified", "unverified"]).optional(),
   verificationNote: optionalText(500),
   paymentLabel: z.union([paymentLabelSchema, z.literal("")]).optional(),

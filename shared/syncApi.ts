@@ -246,6 +246,24 @@ function sameRecord(a: PublicSubscription, b: PublicSubscription) {
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
 
+/** Walk proof items, skipping null rows and non-array proof so one bad row cannot abort the batch. */
+export function eachProofItem(
+  body: unknown,
+  visit: (item: Record<string, unknown>) => void,
+) {
+  if (!body || typeof body !== "object" || !("subscriptions" in body)) return;
+  const subscriptions = (body as { subscriptions?: unknown }).subscriptions;
+  if (!Array.isArray(subscriptions)) return;
+  for (const row of subscriptions) {
+    if (!row || typeof row !== "object") continue;
+    const proof = (row as { proof?: unknown }).proof;
+    if (!Array.isArray(proof)) continue;
+    for (const item of proof) {
+      if (item && typeof item === "object") visit(item as Record<string, unknown>);
+    }
+  }
+}
+
 export async function readSubscriptions(store: SyncStore, workspaceId: string) {
   const rows = await store.list(workspaceId);
   return {

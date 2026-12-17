@@ -23,12 +23,7 @@ export function SubscriptionForm({
     setSaving(true);
     setError("");
     const body = Object.fromEntries(new FormData(e.currentTarget));
-    try {
-      await api(
-        initial ? `/api/subscriptions/${initial.id}` : "/api/subscriptions",
-        {
-          method: initial ? "PATCH" : "POST",
-          body: JSON.stringify({
+    const payload: Record<string, unknown> = {
             ...body,
             price: body.price === "" ? 0 : Number(body.price),
             priceUnknown: body.price === "",
@@ -75,7 +70,15 @@ export function SubscriptionForm({
             ...(initial?.hasDataToMove !== undefined
               ? { hasDataToMove: initial.hasDataToMove }
               : {}),
-          }),
+    };
+    if (payload.resumeDate === "") delete payload.resumeDate;
+    if (payload.endDate === "") delete payload.endDate;
+    try {
+      await api(
+        initial ? `/api/subscriptions/${initial.id}` : "/api/subscriptions",
+        {
+          method: initial ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
         },
       );
       await onSave();

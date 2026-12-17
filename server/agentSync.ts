@@ -4,6 +4,7 @@ import { mergeAgentSubscriptions } from "../shared/present.js";
 import type { PublicSubscription } from "../shared/syncApi.js";
 import type { Subscription, Workspace } from "../shared/types.js";
 import { convexEndpoints } from "./convexRuntime.js";
+import { load } from "./store.js";
 
 export function convexConfigured() {
   return Boolean(
@@ -44,6 +45,10 @@ export async function revokeSyncToken(workspaceId: string) {
   if (!response.ok) throw new Error("The sync key could not be turned off.");
 }
 
+export async function loadPresented(workspaceId: string) {
+  return withAgentSubscriptions(workspaceId, await load(workspaceId));
+}
+
 export async function withAgentSubscriptions(
   workspaceId: string,
   data: Workspace,
@@ -81,6 +86,15 @@ export async function pushAgentRow(workspaceId: string, sub: Subscription) {
     }),
   });
   if (!response.ok) throw new Error("The synced copy could not be updated.");
+}
+
+export async function removeAgentRow(workspaceId: string, externalId: string) {
+  if (!convexConfigured()) return;
+  const response = await bridge("/sync/admin/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({ workspaceId, delete: [externalId] }),
+  });
+  if (!response.ok) throw new Error("The synced copy could not be removed.");
 }
 
 export async function fetchProof(workspaceId: string, storageId: string) {

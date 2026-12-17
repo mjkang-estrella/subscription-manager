@@ -82,6 +82,7 @@ const terms = z.object({
 });
 const subscription = terms
   .extend({
+    nextBilling: z.union([date, z.literal("")]),
     id: text(100).min(1),
     name: text(100).min(1),
     domain: text(160),

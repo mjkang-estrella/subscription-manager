@@ -1,5 +1,5 @@
 import { httpRouter, httpActionGeneric, anyApi } from "convex/server";
-import { bearerToken, newSyncToken, sha256Hex } from "../shared/syncApi.js";
+import { bearerToken, eachProofItem, newSyncToken, sha256Hex } from "../shared/syncApi.js";
 
 const api = anyApi;
 const http = httpRouter();
@@ -180,24 +180,22 @@ async function storeImages(
   body: unknown,
 ) {
   if (!body || typeof body !== "object" || !("subscriptions" in body)) return body;
-  const copy = structuredClone(body) as {
-    subscriptions?: Array<{ proof?: Array<Record<string, unknown>> }>;
-  };
-  for (const row of copy.subscriptions ?? []) {
-    for (const item of row.proof ?? []) {
-      if (typeof item.imageBase64 !== "string") continue;
-      const decoded = decodeImage(item.imageBase64);
-      if (typeof decoded === "string") continue;
-      const copy = new ArrayBuffer(decoded.bytes.byteLength);
-      new Uint8Array(copy).set(decoded.bytes);
-      const storageId = await ctx.storage.store(
-        new Blob([copy], { type: decoded.type }),
-      );
-      await ctx.runMutation(api.sync.rememberProof, { workspaceId, storageId });
-      item.storageId = storageId;
-      delete item.imageBase64;
-      if (!item.id) item.id = crypto.randomUUID();
-    }
+  const copy = structuredClone(body);
+  const images: Record<string, unknown>[] = [];
+  eachProofItem(copy, (item) => images.push(item));
+  for (const item of images) {
+    if (typeof item.imageBase64 !== "string") continue;
+    const decoded = decodeImage(item.imageBase64);
+    if (typeof decoded === "string") continue;
+    const bytes = new ArrayBuffer(decoded.bytes.byteLength);
+    new Uint8Array(bytes).set(decoded.bytes);
+    const storageId = await ctx.storage.store(
+      new Blob([bytes], { type: decoded.type }),
+    );
+    await ctx.runMutation(api.sync.rememberProof, { workspaceId, storageId });
+    item.storageId = storageId;
+    delete item.imageBase64;
+    if (!item.id) item.id = crypto.randomUUID();
   }
   return copy;
 }

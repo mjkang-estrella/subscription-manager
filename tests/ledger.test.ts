@@ -177,6 +177,19 @@ test("backup round-trips assistant fields and rejects a full card number", () =>
   assert.equal(restored.subscriptions[0].paymentLabel, "Amex Gold ••1003");
   assert.equal(restored.subscriptions[0].needsCallReason, "Keep or cancel?");
   assert.equal(restored.subscriptions[0].sources?.[0].source, "HEY");
+  const undated = sub({
+    id: "undated",
+    name: "No date",
+    status: "active",
+    nextBilling: "",
+    source: "Agent",
+    externalId: "no-date",
+  });
+  const undatedBackup = exportBackup({
+    ...workspace,
+    subscriptions: [undated],
+  });
+  assert.equal(importBackup(undatedBackup).subscriptions[0].nextBilling, "");
   assert.throws(
     () =>
       importBackup({

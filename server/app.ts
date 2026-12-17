@@ -19,8 +19,9 @@ import {
   applyAssistant,
   fetchProof,
   readAssistantPatch,
-  withAgentSubscriptions,
+  loadPresented,
   pushAgentRow,
+  removeAgentRow,
 } from "./agentSync.js";
 import { recommendations, today } from "../shared/domain.js";
 import type { Subscription } from "../shared/types.js";
@@ -111,12 +112,7 @@ app.use(merchantRouter);
 app.use(ownershipRouter);
 app.use(discoveryRouter);
 app.get("/api/workspace", async (req, res) =>
-  res.json(
-    await withAgentSubscriptions(
-      res.locals.workspace,
-      await load(res.locals.workspace),
-    ),
-  ),
+  res.json(await loadPresented(res.locals.workspace)),
 );
 app.post("/api/opportunities/:id/dismiss", async (req, res) => {
   const { dismissed } = z.object({ dismissed: z.boolean() }).parse(req.body);
@@ -212,10 +208,16 @@ app.patch("/api/subscriptions/:id", async (req, res) => {
   const input = hasCore ? subscriptionSchema.parse(req.body) : undefined;
   const extra = readAssistantPatch(req.body);
   const dataToMove = z.boolean().optional().parse(req.body.hasDataToMove);
+  const presented = await loadPresented(res.locals.workspace);
+  const known = presented.subscriptions.find((s) => s.id === req.params.id);
   let saved: Subscription | undefined;
   await mutate(res.locals.workspace, (d) => {
-    const sub = d.subscriptions.find((s) => s.id === req.params.id);
-    if (!sub) throw new Error("Subscription not found.");
+    let sub = d.subscriptions.find((s) => s.id === req.params.id);
+    if (!sub) {
+      if (!known) throw new Error("Subscription not found.");
+      sub = structuredClone(known);
+      d.subscriptions.push(sub);
+    }
     if (
       d.actions.some(
         (a) => a.subscriptionId === sub.id && a.status === "running",
@@ -242,7 +244,7 @@ app.patch("/api/subscriptions/:id", async (req, res) => {
   res.json({ ok: true });
 });
 app.get("/api/subscriptions/:id/proof/:proofId", async (req, res) => {
-  const data = await load(res.locals.workspace);
+  const data = await loadPresented(res.locals.workspace);
   const sub = data.subscriptions.find((s) => s.id === req.params.id);
   const item = sub?.proof?.find((p) => p.id === req.params.proofId);
   if (!sub || !item?.storageId) return res.status(404).json({ error: "Screenshot not found." });
@@ -252,6 +254,9 @@ app.get("/api/subscriptions/:id/proof/:proofId", async (req, res) => {
   res.type(file.type).send(Buffer.from(file.bytes));
 });
 app.delete("/api/subscriptions/:id", async (req, res) => {
+  const presented = await loadPresented(res.locals.workspace);
+  const known = presented.subscriptions.find((s) => s.id === req.params.id);
+  if (!known) throw new Error("Subscription not found.");
   await mutate(res.locals.workspace, (d) => {
     if (
       d.actions.some(
@@ -263,6 +268,7 @@ app.delete("/api/subscriptions/:id", async (req, res) => {
       );
     d.subscriptions = d.subscriptions.filter((s) => s.id !== req.params.id);
   });
+  if (known.externalId) await removeAgentRow(res.locals.workspace, known.externalId);
   res.json({ ok: true });
 });
 app.post("/api/workspace/personal", async (req, res) => {
@@ -347,7 +353,7 @@ app.post("/api/chat", async (req, res) => {
       "Enter a message.",
     )
     .parse(req.body);
-  const d = await load(res.locals.workspace);
+  const d = await loadPresented(res.locals.workspace);
   const history = b.messages?.slice(-12) ?? [
     { role: "user", content: b.message! },
   ];
