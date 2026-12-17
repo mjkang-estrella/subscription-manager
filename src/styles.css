@@ -1116,6 +1116,8 @@ td > small {
 }
 .upcoming-list {
   padding: 0 19px;
+  max-height: 420px;
+  overflow: auto;
 }
 .upcoming-list button {
   display: flex;
@@ -4145,4 +4147,118 @@ td {
 }
 .segmented-control.scope-control button.active {
   font-weight: 550;
+}
+
+.needs-call {
+  background: var(--surface-warning);
+  color: var(--text-warning);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px 14px;
+  margin: 0 0 18px;
+}
+.needs-call h2 {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+}
+.needs-call ul,
+.other-charge-list,
+.plain-list,
+.removed-sync ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.needs-call ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.needs-call button,
+.other-charge-list button {
+  width: 100%;
+  text-align: left;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.needs-call button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.needs-call button:hover,
+.other-charge-list button:hover {
+  background: var(--surface-subtle);
+}
+.needs-call-inline {
+  background: var(--surface-warning);
+  color: var(--text-warning);
+}
+.other-charges {
+  margin-top: 18px;
+}
+.other-charge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px 16px;
+}
+.other-charge-list button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.other-charge-list .service-logo {
+  flex: none;
+}
+.other-charge-list button span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.other-charge-list small,
+.agent-facts small {
+  color: var(--text-muted);
+}
+.removed-sync {
+  margin: 16px 2px 8px;
+  color: var(--text-muted);
+}
+.removed-sync button {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.agent-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 8px;
+}
+.agent-facts h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.agent-facts p {
+  margin: 0;
+}
+.plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.proof-shot {
+  display: block;
+  margin-top: 8px;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
 }

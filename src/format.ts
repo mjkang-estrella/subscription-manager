@@ -7,6 +7,7 @@ export const CATEGORIES: Category[] = [
   "Developer tools",
   "Lifestyle",
   "Storage",
+  "Unspecified",
 ];
 
 export const actionNames: Record<ActionKind, string> = {

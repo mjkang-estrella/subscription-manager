@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Workspace } from "../shared/types.js";
 import { billingEntries, today, money } from "../shared/domain.js";
+import { chargeAmount } from "../shared/ledger.js";
 const escapeText = (text: string) =>
   text
     .replace(/\\/g, "\\\\")
@@ -43,6 +44,8 @@ export function calendarFeed(workspace: Workspace, asOf = today()): string {
         month.toISOString().slice(0, 7),
       )) {
         if (date < asOf) continue;
+        const amount = chargeAmount(effective, date);
+        if (amount === null) continue;
         const end = new Date(date + "T00:00:00Z");
         end.setUTCDate(end.getUTCDate() + 1);
         lines.push(
@@ -51,7 +54,7 @@ export function calendarFeed(workspace: Workspace, asOf = today()): string {
           `DTSTAMP:${stamp}`,
           `DTSTART;VALUE=DATE:${date.replaceAll("-", "")}`,
           `DTEND;VALUE=DATE:${end.toISOString().slice(0, 10).replaceAll("-", "")}`,
-          `SUMMARY:${escapeText(`${s.name} · ${money(effective.price, s.currency)}`)}`,
+          `SUMMARY:${escapeText(`${s.name} · ${money(amount, s.currency)}`)}`,
           "BEGIN:VALARM",
           "TRIGGER:-P1D",
           "ACTION:DISPLAY",

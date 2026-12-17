@@ -39,6 +39,7 @@ export const subscriptionSchema = z.object({
     "Developer tools",
     "Lifestyle",
     "Storage",
+    "Unspecified",
   ]),
   notes: z.string().max(3000).default(""),
   digital: z.boolean().optional(),
