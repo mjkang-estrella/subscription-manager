@@ -1,10 +1,70 @@
-export type Category =
-  | "Productivity"
-  | "Entertainment"
-  | "Design"
-  | "Developer tools"
-  | "Lifestyle"
-  | "Storage";
+export const CATEGORIES = [
+  "Productivity",
+  "Entertainment",
+  "Design",
+  "Developer tools",
+  "Lifestyle",
+  "Storage",
+  "Unspecified",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const SUBSCRIPTION_STATUSES = [
+  "active",
+  "trial",
+  "paused",
+  "cancel_pending",
+  "canceled_with_access",
+  "cancelled",
+  "ended",
+  "expired",
+  "not_subscription",
+  "unconfirmed",
+] as const;
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+export const SUBSCRIPTION_SOURCES = [
+  "Demo",
+  "Manual",
+  "CSV",
+  "Email",
+  "Agent",
+] as const;
+export type SubscriptionOrigin = (typeof SUBSCRIPTION_SOURCES)[number];
+export const RECORD_SOURCES = [
+  "Gmail personal",
+  "Gmail Berkeley",
+  "HEY",
+  "Amex statement",
+  "X Money",
+  "Bank",
+  "Merchant account",
+] as const;
+export type RecordSource = (typeof RECORD_SOURCES)[number];
+export type Verification = "verified" | "unverified";
+export type FoundSource = {
+  source: RecordSource;
+  /** Calendar date the source refers to, when one was stated. */
+  observedOn?: string;
+  /** When this source was last checked. */
+  checkedAt?: string;
+  note?: string;
+};
+export type ProofItem = {
+  id: string;
+  type: "screenshot" | "email" | "confirmation_page";
+  label: string;
+  date?: string;
+  url?: string;
+  excerpt?: string;
+  /** Private file in Convex storage. Never a full card image's raw bytes in the workspace JSON. */
+  storageId?: string;
+};
+export type Promo = {
+  note: string;
+  endsOn?: string;
+  /** Amount actually charged each cycle while the promo applies. Omitted when that amount was not observed. */
+  chargedPrice?: number;
+};
+export type HistoryEntry = { at: string; note: string };
 export type UsageMetric = "days" | "uses" | "quota" | "other";
 export type Evidence = {
   id: string;
@@ -39,10 +99,33 @@ export type Subscription = {
   category: Category;
   color: string;
   icon: string;
-  status: "active" | "cancel_pending" | "cancelled" | "unconfirmed";
+  status: SubscriptionStatus;
   endDate?: string;
+  /** When paused, the date billing is expected to resume. Not a charge date. */
+  resumeDate?: string;
   priceKnown?: boolean;
+  /** False when the agent did not observe a billing cycle. The stored cycle is then only a placeholder. */
+  cycleKnown?: boolean;
   billingNote?: string;
+  verification?: Verification;
+  /** What is still missing before this row can be treated as confirmed. */
+  verificationNote?: string;
+  /** Display label only, such as "Amex Gold ••1003". Never a full card number. */
+  paymentLabel?: string;
+  sources?: FoundSource[];
+  cancelPath?: string;
+  cancelUrl?: string;
+  proof?: ProofItem[];
+  promo?: Promo;
+  history?: HistoryEntry[];
+  needsCall?: boolean;
+  needsCallReason?: string;
+  /** Stable key from the agent sync. Re-sending the same key updates this row. */
+  externalId?: string;
+  /** Set when a full sync no longer included this key. */
+  removedAt?: string;
+  /** When the agent last wrote this row. */
+  agentUpdatedAt?: string;
   hasDataToMove?: boolean;
   /** False for a service billed for something physical: a car, device cover, a gym, home internet. */
   digital?: boolean;
@@ -57,7 +140,7 @@ export type Subscription = {
     effectiveDate: string;
     nextBilling: string;
   };
-  source: "Demo" | "Manual" | "CSV" | "Email";
+  source: SubscriptionOrigin;
   evidence: Evidence[];
   notes: string;
   createdAt: string;

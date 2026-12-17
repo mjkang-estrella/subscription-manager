@@ -47,6 +47,8 @@ export function migrateWorkspace(data: Workspace, asOf = today()): boolean {
     s.alerts ??= [];
     if (s.status === "cancel_pending" && s.endDate && s.endDate < asOf)
       s.status = "cancelled";
+    if (s.status === "canceled_with_access" && s.endDate && s.endDate < asOf)
+      s.status = "ended";
     if (s.scheduledChange && s.scheduledChange.effectiveDate <= asOf) {
       const change = s.scheduledChange;
       Object.assign(s, {

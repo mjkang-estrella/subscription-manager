@@ -45,6 +45,14 @@ import {
   recommendations,
   today,
 } from "../shared/domain";
+import {
+  chargeAmount,
+  confirmedMonthly,
+  countsTowardConfirmed,
+  needsCall,
+  unverifiedMonthly,
+  upcomingCharges,
+} from "../shared/ledger";
 import { api, post } from "./api";
 import { Modal, Logo, ScopeToggle } from "./components";
 import { SubscriptionComposition } from "./SubscriptionComposition";
@@ -72,7 +80,6 @@ import {
   scheduledInMonth,
   sinceLastVisit,
   subscriptionsCsv,
-  upcoming,
   visitHasNews,
 } from "./model";
 const AgentChat = lazy(() => import("./AgentChat"));
@@ -276,12 +283,31 @@ export default function App() {
   const recs = data
     ? recommendations(active, data.dismissedOpportunityIds ?? [])
     : [];
-  const monthlyTotal = active.reduce((a, s) => a + monthly(s), 0);
+  const monthlyTotal = data ? confirmedMonthly(data.subscriptions, asOf) : 0;
+  const unverifiedTotal = data ? unverifiedMonthly(data.subscriptions, asOf) : 0;
+  const calls = data ? needsCall(data.subscriptions) : [];
+  const chartSubs = data
+    ? data.subscriptions.filter((s) => countsTowardConfirmed(s, asOf))
+    : [];
+  const listed = data
+    ? data.subscriptions.filter(
+        (s) => s.status !== "not_subscription" && !s.removedAt,
+      )
+    : [];
+  const otherRows = data
+    ? data.subscriptions.filter(
+        (s) => s.status === "not_subscription" && !s.removedAt,
+      )
+    : [];
+  const removedRows = data ? data.subscriptions.filter((s) => s.removedAt) : [];
   const thisMonthEntries = data ? scheduledInMonth(data, thisMonth) : [];
   const remainingThisMonth = thisMonthEntries.filter((e) => e.date >= asOf);
+  const chargeSum = (
+    entries: { sub: Subscription; date: string }[],
+  ) => entries.reduce((a, e) => a + (chargeAmount(e.sub, e.date) ?? 0), 0);
   const calendarEntries = data ? scheduledInMonth(data, month) : [];
-  const calendarTotal = calendarEntries.reduce((a, e) => a + e.sub.price, 0);
-  const comingUp = data ? upcoming(data, 30, asOf).slice(0, 5) : [];
+  const calendarTotal = chargeSum(calendarEntries);
+  const comingUp = data ? upcomingCharges(data.subscriptions, 30, asOf) : [];
   const visit = data ? sinceLastVisit(data, previousVisitAt, asOf) : null;
   const selected = selectedId
     ? (fullData?.subscriptions.find((s) => s.id === selectedId) ?? null)
@@ -535,6 +561,25 @@ export default function App() {
                       onDismiss={() => setVisitDismissed(true)}
                     />
                   )}
+                {(page === "overview" || page === "subscriptions") &&
+                  calls.length > 0 && (
+                    <section className="needs-call" aria-label="Needs your call">
+                      <h2>Needs your call</h2>
+                      <ul>
+                        {calls.map((s) => (
+                          <li key={s.id}>
+                            <button type="button" onClick={() => open(s)}>
+                              <strong>{s.name}</strong>
+                              <span>
+                                {s.needsCallReason ||
+                                  "A decision is waiting on this row."}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
                 {(page === "overview" || page === "subscriptions") && (
                   <div className="metrics">
                     <Metric
@@ -543,19 +588,15 @@ export default function App() {
                       icon={<Wallet size={19} />}
                       detail={
                         <>
-                          {data.subscriptions.some(
-                            (s) => s.status === "unconfirmed",
-                          )
-                            ? `${data.subscriptions.filter((s) => s.status === "unconfirmed").length} unconfirmed excluded`
+                          {unverifiedTotal > 0
+                            ? `${money(unverifiedTotal)} unverified, kept separate`
                             : `${money(monthlyTotal * 12)} a year`}
                         </>
                       }
                     />
                     <Metric
                       label="Scheduled this month"
-                      value={money(
-                        remainingThisMonth.reduce((a, e) => a + e.sub.price, 0),
-                      )}
+                      value={money(chargeSum(remainingThisMonth))}
                       icon={<CalendarDays size={19} />}
                       detail={
                         <>
@@ -609,7 +650,7 @@ export default function App() {
                         <h2>Subscription breakdown</h2>
                       </div>
                       <SubscriptionComposition
-                        subscriptions={active}
+                        subscriptions={chartSubs}
                         onSelect={(s) => open(s)}
                       />
                       <div className="chart-footer composition-footer">
@@ -627,7 +668,7 @@ export default function App() {
                 {(page === "overview" || page === "subscriptions") && (
                   <div className={page === "overview" ? "lower-grid" : ""}>
                     <SubscriptionList
-                      subscriptions={data.subscriptions}
+                      subscriptions={listed}
                       onOpen={(s) => open(s)}
                       onAddData={() => startAdd()}
                       onExport={exportCsv}
@@ -636,13 +677,13 @@ export default function App() {
                       <aside className="right-column">
                         <section className="panel upcoming-panel">
                           <div className="panel-heading">
-                            <h2>Coming up next</h2>
+                            <h2>Next 30 days</h2>
                             <span className="light-icon">
                               <Clock3 size={17} />
                             </span>
                           </div>
                           <div className="upcoming-list">
-                            {comingUp.map(({ sub: s, date }) => (
+                            {comingUp.map(({ sub: s, date, amount, confirmed }) => (
                               <button
                                 key={`${s.id}-${date}`}
                                 onClick={() => open(s)}
@@ -653,14 +694,19 @@ export default function App() {
                                   <small>
                                     {dateLabel(date)} ·{" "}
                                     {relativeDays(asOf, date)}
+                                    {confirmed ? "" : " · unverified"}
                                   </small>
                                 </div>
-                                <strong>{money(s.price)}</strong>
+                                <strong>
+                                  {amount === null
+                                    ? "Unknown"
+                                    : money(amount)}
+                                </strong>
                               </button>
                             ))}
                             {!comingUp.length && (
                               <p className="muted">
-                                No renewals in the next 30 days.
+                                No charges in the next 30 days.
                               </p>
                             )}
                           </div>
@@ -675,6 +721,51 @@ export default function App() {
                     )}
                   </div>
                 )}
+                {(page === "overview" || page === "subscriptions") &&
+                  otherRows.length > 0 && (
+                    <section className="panel other-charges">
+                      <div className="panel-heading">
+                        <h2>Not a subscription</h2>
+                      </div>
+                      <ul className="other-charge-list">
+                        {otherRows.map((s) => (
+                          <li key={s.id}>
+                            <button type="button" onClick={() => open(s)}>
+                              <Logo sub={s} small />
+                              <span>
+                                <strong>{s.name}</strong>
+                                <small>
+                                  {s.billingNote ||
+                                    s.notes ||
+                                    "Kept out of subscription costs."}
+                                </small>
+                              </span>
+                              <strong>
+                                {s.priceKnown === false ? "Unknown" : money(s.price)}
+                              </strong>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                {(page === "overview" || page === "subscriptions") &&
+                  removedRows.length > 0 && (
+                    <details className="removed-sync">
+                      <summary>
+                        Removed from the last full sync ({removedRows.length})
+                      </summary>
+                      <ul>
+                        {removedRows.map((s) => (
+                          <li key={s.id}>
+                            <button type="button" onClick={() => open(s)}>
+                              {s.name}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 {page === "calendar" && (
                   <section className="panel calendar-panel">
                     <div className="panel-heading">

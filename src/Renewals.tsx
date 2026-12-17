@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Loader2, X } from "lucide-react";
 import type { Subscription, Workspace } from "../shared/types";
 import { money, today } from "../shared/domain";
+import { chargeAmount, isVerified } from "../shared/ledger";
 import { post } from "./api";
 import { Logo } from "./components";
 import { dateLabel, errorText, per, relativeDays } from "./format";
@@ -69,8 +70,15 @@ export function RenewalDecisions({
                     </span>
                     <span className="decision-amount">
                       <strong>
-                        {money(d.sub.price, d.sub.currency)}
-                        <small>/{per(d.sub.cycle)}</small>
+                        {chargeAmount(d.sub) === null
+                          ? "Unknown"
+                          : money(chargeAmount(d.sub)!, d.sub.currency)}
+                        {chargeAmount(d.sub) !== null && (
+                          <small>
+                            /{per(d.sub.cycle)}
+                            {isVerified(d.sub) ? "" : " unverified"}
+                          </small>
+                        )}
                       </strong>
                       {priced > 0 && (
                         <small className="decision-saving">

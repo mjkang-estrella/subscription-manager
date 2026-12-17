@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paymentLabelError } from "./ledger.js";
 import type { Workspace } from "./types.js";
 const text = (max = 3000) => z.string().max(max);
 const date = z
@@ -13,7 +14,18 @@ const date = z
 const timestamp = z.string().datetime();
 const amount = z.number().finite().min(0).max(100000000);
 const cycle = z.enum(["monthly", "yearly"]);
-const status = z.enum(["active", "cancel_pending", "cancelled", "unconfirmed"]);
+const status = z.enum([
+  "active",
+  "trial",
+  "paused",
+  "cancel_pending",
+  "canceled_with_access",
+  "cancelled",
+  "ended",
+  "expired",
+  "not_subscription",
+  "unconfirmed",
+]);
 const httpUrl = z
   .string()
   .max(2000)
@@ -81,15 +93,72 @@ const subscription = terms
       "Developer tools",
       "Lifestyle",
       "Storage",
+      "Unspecified",
     ]),
     color: text(30),
     icon: text(20),
-    source: z.enum(["Demo", "Manual", "CSV", "Email"]),
+    source: z.enum(["Demo", "Manual", "CSV", "Email", "Agent"]),
     evidence: z.array(evidence).max(1000),
     notes: text(),
     createdAt: timestamp,
     priceKnown: z.boolean().optional(),
+    cycleKnown: z.boolean().optional(),
     billingNote: text(200).optional(),
+    resumeDate: date.optional(),
+    verification: z.enum(["verified", "unverified"]).optional(),
+    verificationNote: text(500).optional(),
+    paymentLabel: text(80).optional(),
+    sources: z
+      .array(
+        z.object({
+          source: z.enum([
+            "Gmail personal",
+            "Gmail Berkeley",
+            "HEY",
+            "Amex statement",
+            "X Money",
+            "Bank",
+            "Merchant account",
+          ]),
+          observedOn: date.optional(),
+          checkedAt: timestamp.optional(),
+          note: text(300).optional(),
+        }),
+      )
+      .max(30)
+      .optional(),
+    cancelPath: text(500).optional(),
+    cancelUrl: httpUrl.optional(),
+    proof: z
+      .array(
+        z.object({
+          id: text(80),
+          type: z.enum(["screenshot", "email", "confirmation_page"]),
+          label: text(160),
+          date: date.optional(),
+          url: httpUrl.optional(),
+          excerpt: text(4000).optional(),
+          storageId: text(200).optional(),
+        }),
+      )
+      .max(40)
+      .optional(),
+    promo: z
+      .object({
+        note: text(500),
+        endsOn: date.optional(),
+        chargedPrice: amount.optional(),
+      })
+      .optional(),
+    history: z
+      .array(z.object({ at: timestamp, note: text(500) }))
+      .max(200)
+      .optional(),
+    needsCall: z.boolean().optional(),
+    needsCallReason: text(300).optional(),
+    externalId: text(120).optional(),
+    removedAt: timestamp.optional(),
+    agentUpdatedAt: timestamp.optional(),
     hasDataToMove: z.boolean().optional(),
     digital: z.boolean().optional(),
     charges: z
@@ -138,6 +207,10 @@ const subscription = terms
   .refine(
     (s) => s.status !== "cancel_pending" || Boolean(s.endDate),
     "Pending cancellation needs an end date",
+  )
+  .refine(
+    (s) => !s.paymentLabel || !paymentLabelError(s.paymentLabel),
+    "Payment label must not be a full card number",
   );
 const outcome = z.object({
   id: text(100),

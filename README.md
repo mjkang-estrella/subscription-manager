@@ -37,6 +37,124 @@ Each browser starts in an isolated **Demo** workspace, identified by a random Ht
 - Records changes the user performed at their own merchant, including future cancellation dates and scheduled plan terms. Pasted confirmation text supplies an editable suggestion, not proof. Later imported charges after cancellation are flagged.
 - Exports/imports versioned JSON, rotates/revokes hashed recovery codes and calendar tokens, and deletes workspace data and related sessions. Restored actions are historical and cannot execute.
 - Offers a contextual assistant with bounded conversation history and safe internal subscription links. Chat cannot execute changes.
+- Keeps assistant records on each subscription: status, verification, a card display label, sources, cancel path, proof, promos, a history log, and a “Needs your call” flag. Unverified, canceled, ended, and non-subscription rows stay out of confirmed totals.
+
+## Agent sync
+
+An outside assistant can read and upsert one Personal workspace with a bearer key. The key is created in Workspace settings (next to the recovery code), shown once, and stored only as a SHA-256 hash in Convex. Creating a new key revokes the previous one. The hash is bound to that workspace, so a key cannot read or write any other workspace.
+
+The sync API is a Convex HTTP action. After you deploy Convex, the base URL is `CONVEX_SITE_URL` (the `*.convex.site` address, not the `*.convex.cloud` address).
+
+```
+GET  $CONVEX_SITE_URL/sync/subscriptions
+POST $CONVEX_SITE_URL/sync/subscriptions
+```
+
+```sh
+curl -s "$CONVEX_SITE_URL/sync/subscriptions" \
+  -H "Authorization: Bearer $FOLIO_SYNC_KEY"
+
+curl -s "$CONVEX_SITE_URL/sync/subscriptions" \
+  -H "Authorization: Bearer $FOLIO_SYNC_KEY" \
+  -H "Content-Type: application/json" \
+  -d @subscriptions.json
+```
+
+`POST` accepts `mode` `upsert` (default) or `full`, a `subscriptions` array, and an optional `delete` array of `externalId`s. Upsert matches on `externalId` and does not create a second row. `full` marks workspace rows whose `externalId` was absent as removed (`removedAt` is set; the row remains so a later upsert can restore it). `delete` removes those keys. `subscriptions[].removed: true` is the same soft removal. A bad row does not roll back the valid rows. The response lists one result per row.
+
+Missing prices, cycles, and dates stay empty. Folio does not invent them, and those rows stay unverified. A payment label is display text such as `Amex Gold ••1003`. A full card number is rejected. Screenshot proof may be a `url`, an `excerpt`, or `imageBase64` (PNG, JPEG, WEBP, or GIF, under 1.5 MB). Bytes are stored in Convex file storage and the saved row keeps only a `storageId`.
+
+```json
+{
+  "mode": "upsert",
+  "subscriptions": [
+    {
+      "externalId": "paper",
+      "name": "Paper",
+      "domain": "app.paper.design",
+      "plan": "Team",
+      "price": 20,
+      "currency": "USD",
+      "cycle": "monthly",
+      "nextBilling": "2026-12-24",
+      "category": "Design",
+      "status": "canceled_with_access",
+      "endDate": "2026-12-24",
+      "resumeDate": "2027-01-15",
+      "verification": "verified",
+      "verificationNote": "",
+      "paymentLabel": "Amex Gold ••1003",
+      "sources": [
+        {
+          "source": "Gmail personal",
+          "observedOn": "2026-12-01",
+          "checkedAt": "2026-12-17T15:00:00.000Z",
+          "note": "Receipt from billing@paper.design"
+        },
+        {
+          "source": "Amex statement",
+          "observedOn": "2026-12-02",
+          "checkedAt": "2026-12-17T15:04:00.000Z",
+          "note": "Posted charge"
+        }
+      ],
+      "cancelPath": "app.paper.design/team/billing → Cancel subscription → Stripe confirm",
+      "cancelUrl": "https://app.paper.design/team/billing",
+      "proof": [
+        {
+          "id": "receipt-dec",
+          "type": "email",
+          "label": "December receipt",
+          "date": "2026-12-01",
+          "excerpt": "Amount due $0.00 — promo applied"
+        },
+        {
+          "type": "screenshot",
+          "label": "Cancel confirmation",
+          "date": "2026-12-14",
+          "imageBase64": "<base64 PNG, JPEG, WEBP, or GIF>"
+        }
+      ],
+      "promo": {
+        "note": "Every.to style example: 2 months free, $0 invoices Oct 24 and Nov 24",
+        "endsOn": "2026-11-24",
+        "chargedPrice": 0
+      },
+      "history": [
+        {
+          "at": "2026-12-14T18:00:00.000Z",
+          "note": "Canceled by MJ Dec 14, access until Dec 24"
+        }
+      ],
+      "historyNote": "Optional extra line appended once if that text is not already in history",
+      "needsCall": true,
+      "needsCallReason": "Confirm whether access should lapse on Dec 24",
+      "notes": "Team seat",
+      "billingNote": "Annual option not checked"
+    }
+  ],
+  "delete": ["old-external-id"]
+}
+```
+
+`status` is `active`, `trial`, `paused` (with optional `resumeDate`), `canceled_with_access` (access until `endDate`, no further charges), `ended`, `expired`, `not_subscription`, or the older `cancel_pending`, `cancelled`, and `unconfirmed`. `sources[].source` is `Gmail personal`, `Gmail Berkeley`, `HEY`, `Amex statement`, `X Money`, `Bank` (including Plaid), or `Merchant account`. `proof[].type` is `screenshot`, `email`, or `confirmation_page`. `verification` is `verified` or `unverified`. Omit `price`, `cycle`, or `nextBilling` when they were not observed.
+
+A successful write:
+
+```json
+{
+  "results": [
+    { "externalId": "paper", "ok": true, "action": "updated" },
+    { "externalId": "bad", "ok": false, "error": "paymentLabel: Use a display label such as “Amex Gold ••1003”, never a full card number." }
+  ]
+}
+```
+
+`action` is `created`, `updated`, `unchanged`, `removed`, `deleted`, or `absent`. A missing or revoked key returns 401. A body that is not the envelope above returns 400. `GET` returns `{ "subscriptions": [ ...public rows... ] }`, including soft-removed rows (`removedAt` set) and never the image bytes.
+
+Confirmed monthly cost counts verified `active` and `trial` rows with a known price and cycle. Unverified rows with a known price are totaled separately. Paused, canceled, ended, expired, and not-a-subscription rows are excluded. An open promo with no `chargedPrice` is not counted as the list price. The Next 30 days list uses the stored next charge date (and the known cadence when that date is already past). It leaves out canceled, ended, expired, and not-a-subscription rows. Unknown dates stay empty.
+
+The Personal workspace screen still reads and edits through the existing app. When Convex is configured, opening the workspace merges synced rows in by `externalId`. Cookie sessions, recovery codes, the calendar, imports, and the rest of the Neon workspace stay where they are. Minting and revoking the key stays on the app because that screen is already signed in with the workspace cookie; the key material and the synced records live in Convex.
 
 ## Integrations and data flow
 
@@ -50,12 +168,15 @@ Each browser starts in an isolated **Demo** workspace, identified by a random Ht
 | `EXA_API_KEY` | On-demand pricing and alternative research |
 | `PUBLIC_APP_URL` | Public origin for controlled merchants and calendar links; Vercel production URL is the fallback |
 | `COOKIE_SECURE` | Set `true` on HTTPS deployments |
+| `CONVEX_URL` | Convex cloud URL for the sync deployment |
+| `CONVEX_SITE_URL` | Convex HTTP actions URL (`https://<name>.convex.site`) |
+| `CONVEX_BRIDGE_SECRET` | Shared secret so Folio can mint, revoke, and read sync data for the signed-in workspace. Set the same value in Convex. Not the agent key |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Gmail read-only OAuth |
 | `GOOGLE_REDIRECT_URI` | Exact registered Gmail OAuth callback |
 
 Credentials remain server-side. Folio uses only the configured Neon Gateway, with schema validation for structured model results. Invalid extraction fails without saving partial results. When pricing excerpts cannot substantiate an offer, research can return a clearly labeled source-only comparison with no prices; ungrounded offers are discarded. Integration badges show configuration, not provider health.
 
-Neon stores subscription records, evidence, research, outcomes and action history. The Gateway receives the relevant receipt/page text, research sources or bounded assistant context. Exa receives the service and plan search query. Kernel hosts the browser you open; personal inspection saves only reviewed evidence, never screenshots. Controlled merchant runs may retain a synthetic confirmation screenshot. Backups omit recovery codes, calendar tokens, browser URLs and merchant capabilities. Calendar feeds contain subscription names, amounts and dates only.
+Neon stores subscription records, evidence, research, outcomes and action history. Convex stores sync-key hashes, agent-synced subscription rows, and private proof files. The Gateway receives the relevant receipt/page text, research sources or bounded assistant context. Exa receives the service and plan search query. Kernel hosts the browser you open; personal inspection saves only reviewed evidence, never screenshots. Controlled merchant runs may retain a synthetic confirmation screenshot. Backups omit recovery codes, calendar tokens, sync keys, browser URLs and merchant capabilities. Calendar feeds contain subscription names, amounts and dates only, and they omit unverified, canceled, ended, and non-subscription rows.
 
 Without `DATABASE_URL`, local development uses file-backed workspaces and in-memory temporary sessions/tokens. Neon is required on Vercel. Gmail stays unavailable unless both OAuth credentials are configured; receipt uploads work independently. The browser companion extension exports local aggregates for chosen service domains, not browsing history or past time-spent estimates.
 
@@ -110,4 +231,15 @@ On Vercel, approved jobs continue via `waitUntil`. This is not a durable job que
 
 ## Stack
 
-React, TypeScript, Vite, Express, Neon Postgres, Mastra, Neon AI Gateway, Kernel, Exa, Assistant UI and Lucide. The established green design, bundled real company logos and composition donut are preserved. The earlier Impeccable report is in [docs/impeccable-audit.md](docs/impeccable-audit.md).
+React, TypeScript, Vite, Express, Neon Postgres, Convex, Mastra, Neon AI Gateway, Kernel, Exa, Assistant UI and Lucide. The established green design, bundled real company logos and composition donut are preserved. The earlier Impeccable report is in [docs/impeccable-audit.md](docs/impeccable-audit.md).
+
+### Convex and Vercel before sync works in production
+
+The site keeps deploying from this repo on Vercel. Sync does not run until Convex is connected:
+
+1. Install the Convex CLI if needed and run `npx convex dev` in this repo (or `npx convex deploy` with a `CONVEX_DEPLOY_KEY`). Create a Convex project when asked. That writes `convex/_generated` and prints the deployment URLs.
+2. In the Convex dashboard, set `CONVEX_BRIDGE_SECRET` to a long random string (at least 16 characters).
+3. On the Vercel project, set `CONVEX_URL` (`https://<name>.convex.cloud`), `CONVEX_SITE_URL` (`https://<name>.convex.site`), and the same `CONVEX_BRIDGE_SECRET`. Redeploy so the Personal workspace can create a key.
+4. Open Folio, start Personal, and in Workspace choose **Create sync key**. Copy it once into the assistant’s secret store. The assistant calls `$CONVEX_SITE_URL/sync/subscriptions` with `Authorization: Bearer <key>`.
+
+`CONVEX_DEPLOY_KEY` is only for deploying Convex from CI. It is not read by the app. Do not commit either secret.

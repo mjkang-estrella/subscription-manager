@@ -16,6 +16,7 @@ import {
   monthly,
   nextRenewal,
 } from "../shared/domain";
+import { confirmedMonthly } from "../shared/ledger";
 import { SubscriptionComposition } from "./SubscriptionComposition";
 import { SubscriptionList } from "./SubscriptionList";
 import { Logo, Modal, ScopeToggle } from "./components";
@@ -82,7 +83,7 @@ export default function PublicDashboard() {
   const currencies = [
     ...new Set(data.subscriptions.map((s) => s.currency)),
   ].sort();
-  const total = active.reduce((n, s) => n + monthly(s), 0);
+  const total = confirmedMonthly(subscriptions, new Date().toISOString().slice(0, 10));
   const renewals = active
     .map((s) => ({ sub: s, date: nextRenewal(s) }))
     .filter((x): x is { sub: Subscription; date: string } => Boolean(x.date))

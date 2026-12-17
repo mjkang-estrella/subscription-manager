@@ -15,7 +15,15 @@ import { resolve } from "node:path";
 import { load, mutate, storageMode } from "./store.js";
 import { askAgent, gatewayReady } from "./agent.js";
 import { parseImport, subscriptionSchema, newSubscription } from "./imports.js";
+import {
+  applyAssistant,
+  fetchProof,
+  readAssistantPatch,
+  withAgentSubscriptions,
+  pushAgentRow,
+} from "./agentSync.js";
 import { recommendations, today } from "../shared/domain.js";
+import type { Subscription } from "../shared/types.js";
 const app = express(),
   port = Number(process.env.PORT || 3000);
 app.disable("x-powered-by");
@@ -103,7 +111,12 @@ app.use(merchantRouter);
 app.use(ownershipRouter);
 app.use(discoveryRouter);
 app.get("/api/workspace", async (req, res) =>
-  res.json(await load(res.locals.workspace)),
+  res.json(
+    await withAgentSubscriptions(
+      res.locals.workspace,
+      await load(res.locals.workspace),
+    ),
+  ),
 );
 app.post("/api/opportunities/:id/dismiss", async (req, res) => {
   const { dismissed } = z.object({ dismissed: z.boolean() }).parse(req.body);
@@ -177,7 +190,10 @@ app.get("/api/integrations", (_req, res) =>
 );
 app.post("/api/subscriptions", async (req, res) => {
   const input = subscriptionSchema.parse(req.body);
+  const extra = readAssistantPatch(req.body);
   const sub = newSubscription(input, "Manual");
+  applyAssistant(sub, extra);
+  if (req.body.priceUnknown === true) sub.priceKnown = false;
   await mutate(res.locals.workspace, (d) => {
     if (d.mode !== "personal")
       throw new Error(
@@ -188,8 +204,15 @@ app.post("/api/subscriptions", async (req, res) => {
   res.status(201).json(sub);
 });
 app.patch("/api/subscriptions/:id", async (req, res) => {
-  const input = subscriptionSchema.parse(req.body);
+  const hasCore =
+    "name" in req.body ||
+    "price" in req.body ||
+    "plan" in req.body ||
+    "cycle" in req.body;
+  const input = hasCore ? subscriptionSchema.parse(req.body) : undefined;
+  const extra = readAssistantPatch(req.body);
   const dataToMove = z.boolean().optional().parse(req.body.hasDataToMove);
+  let saved: Subscription | undefined;
   await mutate(res.locals.workspace, (d) => {
     const sub = d.subscriptions.find((s) => s.id === req.params.id);
     if (!sub) throw new Error("Subscription not found.");
@@ -201,17 +224,32 @@ app.patch("/api/subscriptions/:id", async (req, res) => {
       throw new Error(
         "Wait for the running test before editing this subscription.",
       );
-    if (
-      sub.priceKnown === false &&
-      (input.price !== sub.price || req.body.confirmPrice === true)
-    )
-      sub.priceKnown = true;
-    Object.assign(sub, input);
-    if (req.body.confirmActive === true && sub.status === "unconfirmed")
-      sub.status = "active";
-    if (dataToMove !== undefined) sub.hasDataToMove = dataToMove;
+    if (input) {
+      if (
+        sub.priceKnown === false &&
+        (input.price !== sub.price || req.body.confirmPrice === true)
+      )
+        sub.priceKnown = true;
+      Object.assign(sub, input);
+      if (req.body.confirmActive === true && sub.status === "unconfirmed")
+        sub.status = "active";
+      if (dataToMove !== undefined) sub.hasDataToMove = dataToMove;
+    }
+    applyAssistant(sub, extra);
+    saved = sub;
   });
+  if (saved?.externalId) await pushAgentRow(res.locals.workspace, saved);
   res.json({ ok: true });
+});
+app.get("/api/subscriptions/:id/proof/:proofId", async (req, res) => {
+  const data = await load(res.locals.workspace);
+  const sub = data.subscriptions.find((s) => s.id === req.params.id);
+  const item = sub?.proof?.find((p) => p.id === req.params.proofId);
+  if (!sub || !item?.storageId) return res.status(404).json({ error: "Screenshot not found." });
+  const file = await fetchProof(res.locals.workspace, item.storageId);
+  if (!file) return res.status(404).json({ error: "Screenshot not found." });
+  res.setHeader("cache-control", "private, no-store");
+  res.type(file.type).send(Buffer.from(file.bytes));
 });
 app.delete("/api/subscriptions/:id", async (req, res) => {
   await mutate(res.locals.workspace, (d) => {
@@ -481,7 +519,7 @@ app.use(
       err &&
       "status" in err &&
       typeof err.status === "number" &&
-      [400, 401, 403, 404, 409, 413, 429].includes(err.status)
+      [400, 401, 403, 404, 409, 413, 429, 503].includes(err.status)
         ? err.status
         : 500;
     res.status(validation ? 400 : status).json({ error: safe });

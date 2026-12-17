@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Category, Subscription } from "../shared/types";
 import { isCurrent, money, nextRenewal, today } from "../shared/domain";
+import { chargeAmount, isVerified, statusText } from "../shared/ledger";
 import { Logo, UsageBadge } from "./components";
 import { dateLabel, per } from "./format";
 import {
@@ -34,18 +35,35 @@ export function useMediaQuery(query: string) {
 }
 
 export function renewalCell(s: Subscription, asOf = today()) {
-  if (s.status === "unconfirmed")
-    return { main: "Needs confirmation", sub: "Not included in forecasts" };
+  if (s.removedAt)
+    return { main: "Removed", sub: "Absent from the last full sync" };
+  if (s.status === "not_subscription")
+    return { main: "Not a subscription", sub: "Excluded from costs" };
+  if (s.status === "unconfirmed" || (s.status === "active" && !isVerified(s)) || (s.status === "trial" && !isVerified(s)))
+    return {
+      main: s.status === "unconfirmed" ? "Needs confirmation" : "Unverified",
+      sub: s.verificationNote || "Not included in confirmed totals",
+    };
+  if (s.status === "paused")
+    return {
+      main: "Paused",
+      sub: s.resumeDate ? `Resume ${dateLabel(s.resumeDate)}` : "No resume date yet",
+    };
   if (!isCurrent(s, asOf))
     return {
-      main: "Cancelled",
+      main: statusText(s),
       sub: s.endDate ? `Ended ${dateLabel(s.endDate)}` : "",
     };
-  if (s.status === "cancel_pending" && s.endDate)
+  if (
+    (s.status === "cancel_pending" || s.status === "canceled_with_access") &&
+    s.endDate
+  )
     return {
-      main: `Ends ${dateLabel(s.endDate)}`,
-      sub: "Cancellation recorded",
+      main: `Access until ${dateLabel(s.endDate)}`,
+      sub: "No further charges",
     };
+  if (s.status === "canceled_with_access" || s.status === "cancel_pending")
+    return { main: "Canceled", sub: "End date still missing" };
   const r = nextRenewal(s, asOf);
   return {
     main: r ? dateLabel(r) : "None projected",
@@ -55,6 +73,15 @@ export function renewalCell(s: Subscription, asOf = today()) {
         ? "Annual renewal"
         : "Monthly",
   };
+}
+
+function priceLine(s: Subscription, asOf = today()) {
+  const amount = chargeAmount(s, asOf);
+  if (s.priceKnown === false || s.cycleKnown === false || amount === null)
+    return "Unknown price";
+  const promo =
+    s.promo && (!s.promo.endsOn || s.promo.endsOn >= asOf) ? " promo" : "";
+  return `${money(amount, s.currency)} per ${per(s.cycle)}${promo}`;
 }
 
 const DEFAULT_DIR: Record<SortKey, SortDir> = {
@@ -217,22 +244,27 @@ export function SubscriptionList({
                 <button
                   className={`subscription-card ${!isCurrent(s) ? "is-ended" : ""}`}
                   onClick={() => onOpen(s)}
-                  aria-label={`${s.name}, ${money(s.price, s.currency)} per ${s.status === "unconfirmed" ? "last known" : per(s.cycle)}, ${r.main}`}
+                  aria-label={`${s.name}, ${priceLine(s)}, ${r.main}`}
                 >
                   <Logo sub={s} />
                   <span className="card-name">
                     <strong>{s.name}</strong>
-                    <small>{s.plan}</small>
+                    <small>
+                      {s.plan || "Plan unknown"}
+                      {s.paymentLabel ? ` · ${s.paymentLabel}` : ""}
+                    </small>
                   </span>
                   <span className="card-cost">
                     <strong>
-                      {s.priceKnown === false
+                      {chargeAmount(s) === null
                         ? "Unknown"
-                        : money(s.price, s.currency)}
+                        : money(chargeAmount(s)!, s.currency)}
                     </strong>
                     <small>
                       /
-                      {s.status === "unconfirmed" ? "last known" : per(s.cycle)}
+                      {s.cycleKnown === false || !isVerified(s)
+                        ? "unverified"
+                        : per(s.cycle)}
                     </small>
                   </span>
                   <span className="card-meta">
@@ -279,20 +311,23 @@ export function SubscriptionList({
                           >
                             {s.name}
                           </button>
-                          <small>{s.plan}</small>
+                          <small>
+                      {s.plan || "Plan unknown"}
+                      {s.paymentLabel ? ` · ${s.paymentLabel}` : ""}
+                    </small>
                         </div>
                       </div>
                     </td>
                     <td>
                       <strong className="price">
-                        {s.priceKnown === false
+                        {chargeAmount(s) === null
                           ? "Unknown"
-                          : money(s.price, s.currency)}
+                          : money(chargeAmount(s)!, s.currency)}
                       </strong>
                       <small>
                         /
-                        {s.status === "unconfirmed"
-                          ? "last known"
+                        {s.cycleKnown === false || !isVerified(s)
+                          ? "unverified"
                           : per(s.cycle)}
                       </small>
                     </td>

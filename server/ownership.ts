@@ -11,6 +11,12 @@ import {
 import { closeInspection } from "./inspection.js";
 import { deleteWorkspaceSessions } from "./sessions.js";
 import { calendarFeed } from "./calendar.js";
+import {
+  convexConfigured,
+  mintSyncToken,
+  revokeSyncToken,
+  withAgentSubscriptions,
+} from "./agentSync.js";
 const router = Router();
 let merchantCleanup: ((workspace: string) => Promise<unknown>) | undefined;
 export const setMerchantCleanup = (fn: typeof merchantCleanup) => {
@@ -46,7 +52,14 @@ router.get("/api/workspace/export", async (_req, res) => {
     "Content-Disposition",
     'attachment; filename="folio-workspace.json"',
   );
-  res.json(exportBackup(await load(res.locals.workspace)));
+  res.json(
+    exportBackup(
+      await withAgentSubscriptions(
+        res.locals.workspace,
+        await load(res.locals.workspace),
+      ),
+    ),
+  );
 });
 router.post("/api/workspace/import", async (req, res) => {
   const b = z
@@ -71,6 +84,24 @@ router.post("/api/workspace/import", async (req, res) => {
 router.post("/api/workspace/recovery", async (_req, res) =>
   res.json({ code: await rotateToken(res.locals.workspace, "recovery") }),
 );
+router.post("/api/workspace/sync-token", async (_req, res) => {
+  if (!convexConfigured())
+    return res.status(503).json({
+      error:
+        "Agent sync needs CONVEX_SITE_URL and CONVEX_BRIDGE_SECRET before a key can be created.",
+    });
+  const data = await load(res.locals.workspace);
+  if (data.mode !== "personal")
+    return res.status(409).json({
+      error: "Start a personal workspace before creating an agent sync key.",
+    });
+  res.json({ token: await mintSyncToken(res.locals.workspace) });
+});
+router.delete("/api/workspace/sync-token", async (_req, res) => {
+  if (!convexConfigured()) return res.json({ ok: true });
+  await revokeSyncToken(res.locals.workspace);
+  res.json({ ok: true });
+});
 router.delete("/api/workspace/recovery", async (_req, res) => {
   await revokeTokens(res.locals.workspace, "recovery");
   res.json({ ok: true });
@@ -100,7 +131,7 @@ router.post("/api/workspace/restore", async (req, res) => {
       .status(401)
       .json({ error: "This recovery code is invalid or has been replaced." });
   setCookie(res, workspace);
-  res.json(await load(workspace));
+  res.json(await withAgentSubscriptions(workspace, await load(workspace)));
 });
 router.delete("/api/workspace", async (req, res) => {
   z.object({ confirm: z.literal(true) }).parse(req.body);
@@ -110,6 +141,7 @@ router.delete("/api/workspace", async (req, res) => {
   await merchantCleanup?.(res.locals.workspace);
   await deleteWorkspaceSessions(res.locals.workspace);
   await revokeTokens(res.locals.workspace);
+  await revokeSyncToken(res.locals.workspace).catch(() => {});
   res.clearCookie("folio_workspace", {
     httpOnly: true,
     sameSite: "lax",
