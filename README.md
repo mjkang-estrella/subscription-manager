@@ -26,6 +26,7 @@ Each browser starts in an isolated **Demo** workspace, identified by a random Ht
 ## What it does
 
 - Shows monthly equivalent cost, actual scheduled billing amounts, and subscription composition in a donut chart. Annual costs are normalized only in monthly averages; future renewals are forecasts, never invented transactions.
+- Payment calendar is a phone-first month view: remaining or due totals, projected charges on a Monday-first grid, and an Upcoming list. Confirmed totals follow the same verification rules as the rest of Folio.
 - Imports card CSVs with header detection, editable mapping, date/sign conventions, conservative merchant recognition, refund/currency reporting, recurring candidates, explicit merges, and charge history. Single charges remain unselected possibilities.
 - Parses multiple MIME `.eml` receipts, including multipart, HTML, base64 and quoted-printable. Extracted facts retain source excerpts; unknown fields require review. Limits: 20 receipts, 500 KB each, 2 MB combined. Attachments are not extracted.
 - Collects typed usage evidence, quick renewal check-ins, browser-visit aggregates, and optional read-only account-page inspection in Kernel. Evidence drafts persist across server instances and can be edited or deleted.
