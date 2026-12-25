@@ -471,12 +471,20 @@ export function merchantSite(sub: Pick<Subscription, "domain">) {
 }
 
 export const statusLabel = (s: Subscription, asOf = today()) =>
-  s.status === "unconfirmed"
-    ? "Needs confirmation"
+  s.status === "unconfirmed" || s.verification === "unverified"
+    ? "Unverified"
     : !isCurrent(s, asOf)
-      ? "Cancelled"
-      : s.status === "cancel_pending"
-        ? "Ends"
-        : s.scheduledChange
-          ? "Plan change"
-          : "Active";
+      ? s.status === "not_subscription"
+        ? "Not a subscription"
+        : s.status === "expired"
+          ? "Expired"
+          : "Ended"
+      : s.status === "cancel_pending" || s.status === "canceled_with_access"
+        ? "Access remains"
+        : s.status === "paused"
+          ? "Paused"
+          : s.status === "trial"
+            ? "Trial"
+            : s.scheduledChange
+              ? "Plan change"
+              : "Active";

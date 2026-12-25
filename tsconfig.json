@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["api", "src", "server", "shared", "tests", "vite.config.ts"]
+  "include": ["api", "src", "server", "shared", "scripts", "tests", "convex", "vite.config.ts"]
 }

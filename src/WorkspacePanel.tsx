@@ -36,6 +36,7 @@ export function WorkspacePanel({
         <ModeSection workspace={workspace} onStartPersonal={onStartPersonal} />
         <BackupSection workspace={workspace} onWorkspace={onWorkspace} onNotify={onNotify} />
         <RecoverySection onWorkspace={onWorkspace} onNotify={onNotify} />
+        <SyncSection workspace={workspace} onNotify={onNotify} />
         <CalendarSection onNotify={onNotify} />
         <DataFlow />
         <DeleteSection workspace={workspace} />
@@ -362,6 +363,92 @@ function RecoverySection({
   );
 }
 
+function SyncSection({
+  workspace,
+  onNotify,
+}: {
+  workspace: Workspace;
+  onNotify: (s: string) => void;
+}) {
+  const { busy, error, run } = useTask();
+  const [token, setToken] = useState("");
+  const personal = workspace.mode === "personal";
+  return (
+    <section className="settings-section">
+      <h3>Agent sync key</h3>
+      <p className="muted">
+        Lets an assistant read and update this Personal workspace. Shown once.
+        A new key replaces the old one. Folio stores only a hash of the key.
+      </p>
+      {!personal && (
+        <p className="small-note">Start a personal workspace before creating a key.</p>
+      )}
+      {token && (
+        <div className="secret-box" role="status">
+          <code>{token}</code>
+          <div className="inline-actions">
+            <button
+              className="button secondary compact"
+              onClick={async () =>
+                onNotify(
+                  (await copyText(token))
+                    ? "Key copied."
+                    : "Copy failed. Select the key instead.",
+                )
+              }
+            >
+              <Copy size={14} /> Copy
+            </button>
+            <button
+              className="button secondary compact"
+              onClick={() =>
+                download("folio-sync-key.txt", `${token}\n`, "text/plain")
+              }
+            >
+              <Download size={14} /> Save as file
+            </button>
+            <button className="text-button" onClick={() => setToken("")}>
+              I saved it
+            </button>
+          </div>
+          <small>Keep it private. Anyone with this key can change this workspace’s subscriptions.</small>
+        </div>
+      )}
+      {personal && !token && (
+        <div className="inline-actions">
+          <button
+            className="button secondary compact"
+            disabled={busy !== null}
+            onClick={() =>
+              void run("sync", async () => {
+                setToken(
+                  (await post<{ token: string }>("/api/workspace/sync-token")).token,
+                );
+              })
+            }
+          >
+            <KeyRound size={15} />
+            Create sync key
+          </button>
+          <button
+            className="text-button"
+            disabled={busy !== null}
+            onClick={() =>
+              void run("sync-off", async () => {
+                await del("/api/workspace/sync-token");
+                onNotify("Agent sync key turned off.");
+              })
+            }
+          >
+            Turn off key
+          </button>
+        </div>
+      )}
+      <Err error={error} />
+    </section>
+  );
+}
+
 function CalendarSection({ onNotify }: { onNotify: (s: string) => void }) {
   const { busy, error, run } = useTask();
   const [url, setUrl] = useState("");
@@ -432,6 +519,10 @@ function DataFlow() {
       <ul className="data-flow">
         <li>
           <strong>Neon</strong> stores this workspace and short-lived sessions.
+        </li>
+        <li>
+          <strong>Convex</strong> stores the agent sync key’s hash, synced
+          subscriptions, and private screenshots.
         </li>
         <li>
           <strong>Neon AI Gateway</strong> reads receipts, confirmation text,

@@ -5,10 +5,15 @@ import {
   decidingEvidence,
   evidenceIsFresh,
   money,
-  monthly,
   nextRenewal,
   verdict,
 } from "../shared/domain";
+import {
+  chargeAmount,
+  isVerified,
+  monthlyCharge,
+  statusText,
+} from "../shared/ledger";
 import { del } from "./api";
 import { Logo, UsageBadge, useDrawerFocus } from "./components";
 import { dateLabel, errorText, per } from "./format";
@@ -186,30 +191,42 @@ function Overview({
   );
   return (
     <>
-      {sub.status === "unconfirmed" && (
+      {(sub.status === "unconfirmed" || !isVerified(sub)) && (
         <div className="notice">
-          Current billing terms need confirmation; excluded from spending and
-          renewals. Edit the subscription to confirm current terms.
+          {sub.verificationNote ||
+            "This row is unverified, so it is left out of confirmed totals."}
+        </div>
+      )}
+      {sub.needsCall && (
+        <div className="notice needs-call-inline" role="status">
+          Needs your call. {sub.needsCallReason || "A decision is waiting."}
         </div>
       )}
       {sub.billingNote && <p className="small-note">{sub.billingNote}</p>}
       <div className="detail-price">
         <strong>
-          {sub.priceKnown === false
+          {chargeAmount(sub) === null
             ? "Unknown price"
-            : money(sub.price, sub.currency)}
+            : money(chargeAmount(sub)!, sub.currency)}
         </strong>
         <span>
-          {sub.status === "unconfirmed"
-            ? "last known amount"
+          {!isVerified(sub) || sub.cycleKnown === false
+            ? "not in confirmed totals"
             : `per ${per(sub.cycle)}`}
         </span>
         <UsageBadge sub={sub} />
       </div>
       <div className="detail-facts">
         <div>
+          <span>Status</span>
+          <strong>{statusText(sub)}</strong>
+        </div>
+        <div>
           <span>
-            {sub.status === "cancel_pending" ? "Access ends" : "Next renewal"}
+            {sub.status === "cancel_pending" ||
+            sub.status === "canceled_with_access"
+              ? "Access ends"
+              : "Next renewal"}
           </span>
           <strong>
             {sub.status === "cancel_pending" && sub.endDate
@@ -224,9 +241,9 @@ function Overview({
             {sub.status === "unconfirmed" ? "Forecast" : "Monthly equivalent"}
           </span>
           <strong>
-            {sub.status === "unconfirmed"
-              ? "Excluded until confirmed"
-              : money(monthly(sub), sub.currency)}
+            {monthlyCharge(sub) === null
+              ? "Not confirmed"
+              : money(monthlyCharge(sub)!, sub.currency)}
           </strong>
         </div>
         <div>
@@ -237,7 +254,20 @@ function Overview({
           <span>Website</span>
           <strong>{sub.domain || "Not provided"}</strong>
         </div>
+        {sub.paymentLabel && (
+          <div>
+            <span>Card</span>
+            <strong>{sub.paymentLabel}</strong>
+          </div>
+        )}
+        {sub.resumeDate && (
+          <div>
+            <span>Resume date</span>
+            <strong>{dateLabel(sub.resumeDate, true)}</strong>
+          </div>
+        )}
       </div>
+      <AgentFacts sub={sub} />
       {sub.scheduledChange && (
         <p className="notice" role="status">
           Changes to {sub.scheduledChange.plan} at{" "}
@@ -439,5 +469,104 @@ function Overview({
         </div>
       )}
     </>
+  );
+}
+
+function AgentFacts({ sub }: { sub: Subscription }) {
+  const has =
+    sub.sources?.length ||
+    sub.cancelPath ||
+    sub.cancelUrl ||
+    sub.promo ||
+    sub.proof?.length ||
+    sub.history?.length;
+  if (!has) return null;
+  return (
+    <div className="agent-facts">
+      {sub.promo && (
+        <section>
+          <h3>Promo</h3>
+          <p>
+            {sub.promo.note}
+            {sub.promo.endsOn
+              ? `. Ends ${dateLabel(sub.promo.endsOn, true)}.`
+              : "."}
+            {sub.promo.chargedPrice !== undefined
+              ? ` Charged ${money(sub.promo.chargedPrice, sub.currency)} while it applies.`
+              : " The amount charged during this promo was not recorded, so it is left out of confirmed totals."}
+          </p>
+        </section>
+      )}
+      {(sub.cancelPath || sub.cancelUrl) && (
+        <section>
+          <h3>How to cancel</h3>
+          {sub.cancelPath && <p>{sub.cancelPath}</p>}
+          {sub.cancelUrl && (
+            <a href={sub.cancelUrl} target="_blank" rel="noreferrer">
+              Open cancel page
+            </a>
+          )}
+        </section>
+      )}
+      {!!sub.sources?.length && (
+        <section>
+          <h3>Sources</h3>
+          <ul className="plain-list">
+            {sub.sources.map((source, i) => (
+              <li key={`${source.source}-${source.checkedAt ?? i}`}>
+                <strong>{source.source}</strong>
+                {source.observedOn ? ` · ${dateLabel(source.observedOn)}` : ""}
+                {source.checkedAt
+                  ? ` · checked ${dateLabel(source.checkedAt.slice(0, 10))}`
+                  : ""}
+                {source.note ? ` — ${source.note}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!!sub.proof?.length && (
+        <section>
+          <h3>Proof</h3>
+          <ul className="plain-list">
+            {sub.proof.map((item) => (
+              <li key={item.id}>
+                <strong>{item.label}</strong>
+                <small>
+                  {" "}
+                  · {item.type === "confirmation_page" ? "confirmation page" : item.type}
+                  {item.date ? ` · ${dateLabel(item.date)}` : ""}
+                </small>
+                {item.excerpt && <p>{item.excerpt}</p>}
+                {item.url && (
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    Open proof
+                  </a>
+                )}
+                {item.storageId && (
+                  <img
+                    className="proof-shot"
+                    alt={item.label}
+                    src={`/api/subscriptions/${sub.id}/proof/${item.id}`}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!!sub.history?.length && (
+        <section>
+          <h3>History</h3>
+          <ul className="plain-list">
+            {sub.history.map((entry) => (
+              <li key={`${entry.at}-${entry.note}`}>
+                <small>{dateLabel(entry.at.slice(0, 10), true)}</small> {entry.note}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }

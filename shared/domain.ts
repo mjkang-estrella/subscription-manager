@@ -1,4 +1,5 @@
 import { demoOffers } from "./demoOffers.js";
+import { anchorDateInMonth, projectsCharge } from "./ledger.js";
 import type {
   Subscription,
   Recommendation,
@@ -15,22 +16,19 @@ export const money = (n: number, currency = "USD") =>
 export const monthly = (s: Pick<Subscription, "price" | "cycle">) =>
   s.price / (s.cycle === "yearly" ? 12 : 1);
 export const isCurrent = (s: Subscription, asOf = today()) =>
+  !s.removedAt &&
   s.status !== "cancelled" &&
+  s.status !== "ended" &&
+  s.status !== "expired" &&
+  s.status !== "not_subscription" &&
   s.status !== "unconfirmed" &&
   (!s.endDate || s.endDate >= asOf);
 /** Software and online services; anything not marked otherwise counts. */
 export const isDigital = (s: Pick<Subscription, "digital">) =>
   s.digital !== false;
-const dayInMonth = (year: number, month: number, day: number) =>
-  `${year}-${String(month).padStart(2, "0")}-${String(Math.min(day, new Date(Date.UTC(year, month, 0)).getUTCDate())).padStart(2, "0")}`;
 export function billingInMonth(s: Subscription, month: string): string | null {
-  if (s.status === "cancelled" || s.status === "unconfirmed") return null;
-  const [y, m] = month.split("-").map(Number),
-    [sy, sm, sd] = s.nextBilling.split("-").map(Number);
-  if (y < sy || (y === sy && m < sm) || (s.cycle === "yearly" && m !== sm))
-    return null;
-  const date = dayInMonth(y, m, sd);
-  return s.endDate && date >= s.endDate ? null : date;
+  if (!projectsCharge(s, `${month}-01`)) return null;
+  return anchorDateInMonth(s, month);
 }
 /** Project the original and scheduled terms on their actual effective dates. */
 export function billingEntries(
@@ -143,12 +141,33 @@ export function verdict(s: Subscription): Verdict {
     detail: "Add meaningful usage or a renewal check-in.",
     evidence,
   };
-  if (s.status === "unconfirmed")
+  if (s.status === "unconfirmed" || s.verification === "unverified")
     return {
       ...unknown,
-      label: "Confirm subscription",
+      label: s.verification === "unverified" ? "Unverified" : "Confirm subscription",
       detail:
-        "Historical billing found. Confirm current status and terms before forecasting.",
+        s.verificationNote ||
+        "This row is not counted in confirmed totals until the missing facts are filled in.",
+    };
+  if (s.status === "not_subscription")
+    return {
+      kind: "keep",
+      label: "Not a subscription",
+      detail: "Shown separately and left out of subscription costs.",
+    };
+  if (s.status === "paused")
+    return {
+      kind: "keep",
+      label: "Paused",
+      detail: s.resumeDate
+        ? `No charge while paused. Resume date ${s.resumeDate}.`
+        : "No charge while paused. No resume date yet.",
+    };
+  if (s.status === "ended" || s.status === "expired")
+    return {
+      kind: "keep",
+      label: s.status === "expired" ? "Expired" : "Ended",
+      detail: "No future renewals are projected.",
     };
   if (!isCurrent(s))
     return {
@@ -156,11 +175,13 @@ export function verdict(s: Subscription): Verdict {
       label: "Cancelled",
       detail: "No future renewals are projected.",
     };
-  if (s.status === "cancel_pending")
+  if (s.status === "cancel_pending" || s.status === "canceled_with_access")
     return {
       kind: "keep",
       label: "Cancellation recorded",
-      detail: `Access ends ${s.endDate}. No renewal on or after that date.`,
+      detail: s.endDate
+        ? `Access ends ${s.endDate}. No further charges.`
+        : "Canceled with access remaining. The end date is still missing.",
     };
   if (s.scheduledChange)
     return {
