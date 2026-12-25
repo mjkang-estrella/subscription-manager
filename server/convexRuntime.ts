@@ -1,4 +1,4 @@
-import generated from "./convex.generated.json";
+import generated from "./convex.generated.json" with { type: "json" };
 import { runtimeConfigFromEnv } from "../shared/convexUrls.js";
 
 /** Env vars win. The file is written by the Vercel build when Convex deploys. */
