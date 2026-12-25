@@ -63,6 +63,7 @@ import { AddDataChooser, ImportFlow } from "./ImportFlow";
 import { ActionDialog } from "./ActionDialog";
 import { RenewalDecisions, SinceLastVisit } from "./Renewals";
 import { WorkspacePanel } from "./WorkspacePanel";
+import { SubscriptionCalendar } from "./SubscriptionCalendar";
 import { HelpPanel } from "./HelpPanel";
 import {
   actionNames,
@@ -118,7 +119,9 @@ export default function App() {
   const [fullData, setData] = useState<Workspace | null>(null),
     [currency, setCurrency] = useState("USD"),
     [loadError, setLoadError] = useState(""),
-    [page, setPage] = useState<Page>("overview"),
+    [page, setPage] = useState<Page>(() =>
+      window.location.hash === "#calendar" ? "calendar" : "overview",
+    ),
     [sidebar, setSidebar] = useState(false),
     [modal, setModal] = useState<ModalKind>(null),
     [afterPersonal, setAfterPersonal] = useState<AddChoice | null>(null),
@@ -128,7 +131,6 @@ export default function App() {
     [toast, setToast] = useState(""),
     [integrations, setIntegrations] = useState<Integration[]>([]),
     [openAction, setOpenAction] = useState<Action | null>(null),
-    [monthOffset, setMonthOffset] = useState(0),
     [previousVisitAt, setPreviousVisitAt] = useState<string>(),
     [visitDismissed, setVisitDismissed] = useState(false),
     [dismissing, setDismissing] = useState<string | null>(null),
@@ -272,9 +274,6 @@ export default function App() {
   }, [sidebar]);
 
   const asOf = today();
-  const calendarMonth = new Date(`${asOf.slice(0, 7)}-01T00:00:00Z`);
-  calendarMonth.setUTCMonth(calendarMonth.getUTCMonth() + monthOffset);
-  const month = calendarMonth.toISOString().slice(0, 7);
   const thisMonth = asOf.slice(0, 7);
 
   const demo = data?.mode === "demo";
@@ -305,8 +304,6 @@ export default function App() {
   const chargeSum = (
     entries: { sub: Subscription; date: string }[],
   ) => entries.reduce((a, e) => a + (chargeAmount(e.sub, e.date) ?? 0), 0);
-  const calendarEntries = data ? scheduledInMonth(data, month) : [];
-  const calendarTotal = chargeSum(calendarEntries);
   const comingUp = data ? upcomingCharges(data.subscriptions, 30, asOf) : [];
   const visit = data ? sinceLastVisit(data, previousVisitAt, asOf) : null;
   const selected = selectedId
@@ -324,6 +321,9 @@ export default function App() {
   const navigate = (p: Page) => {
     setPage(p);
     setSidebar(false);
+    const next = p === "calendar" ? "#calendar" : "";
+    if (window.location.hash !== next)
+      history.replaceState(null, "", `${window.location.pathname}${next}`);
   };
   const startAdd = (choice?: AddChoice) => {
     setSidebar(false);
@@ -374,7 +374,7 @@ export default function App() {
   const pageName = NAV.find((n) => n.id === page)?.name;
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${page === "calendar" ? "calendar-mode" : ""}`}>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -766,112 +766,16 @@ export default function App() {
                       </ul>
                     </details>
                   )}
-                {page === "calendar" && (
-                  <section className="panel calendar-panel">
-                    <div className="panel-heading">
-                      <div>
-                        <h2>{monthName(new Date(`${month}-01T12:00:00Z`))}</h2>
-                        <p>
-                          {money(calendarTotal)} projected across{" "}
-                          {calendarEntries.length} renewal
-                          {calendarEntries.length === 1 ? "" : "s"}
-                        </p>
-                      </div>
-                      <div className="calendar-navigation">
-                        <button
-                          className="icon-button"
-                          aria-label="Previous month"
-                          onClick={() => setMonthOffset((o) => o - 1)}
-                        >
-                          <ChevronLeft size={19} />
-                        </button>
-                        <button
-                          className="button secondary compact"
-                          onClick={() => setMonthOffset(0)}
-                        >
-                          This month
-                        </button>
-                        <button
-                          className="icon-button"
-                          aria-label="Next month"
-                          onClick={() => setMonthOffset((o) => o + 1)}
-                        >
-                          <ChevronRight size={19} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="calendar-week" aria-hidden="true">
-                      {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map(
-                        (d) => (
-                          <span key={d}>{d}</span>
-                        ),
-                      )}
-                    </div>
-                    <div className="calendar-grid">
-                      {Array.from(
-                        { length: calendarMonth.getUTCDay() },
-                        (_, i) => (
-                          <div
-                            className="calendar-day outside"
-                            key={`empty-${i}`}
-                          />
-                        ),
-                      )}
-                      {Array.from(
-                        {
-                          length: new Date(
-                            Date.UTC(
-                              calendarMonth.getUTCFullYear(),
-                              calendarMonth.getUTCMonth() + 1,
-                              0,
-                            ),
-                          ).getUTCDate(),
-                        },
-                        (_, i) => {
-                          const day = `${month}-${String(i + 1).padStart(2, "0")}`;
-                          const entries = calendarEntries.filter(
-                            (x) => x.date === day,
-                          );
-                          return (
-                            <div
-                              className={`calendar-day ${day === asOf ? "today" : ""} ${entries.length ? "has-payments" : ""}`}
-                              key={day}
-                            >
-                              <span className="day-number">{i + 1}</span>
-                              {entries.map(({ sub: s }) => (
-                                <button
-                                  key={s.id}
-                                  onClick={() => open(s)}
-                                  aria-label={`${s.name}, ${money(s.price)} on ${dateLabel(day)}`}
-                                  style={
-                                    {
-                                      "--payment-color": s.color,
-                                    } as React.CSSProperties
-                                  }
-                                >
-                                  <span>{s.name}</span>
-                                  <strong>{money(s.price)}</strong>
-                                </button>
-                              ))}
-                            </div>
-                          );
-                        },
-                      )}
-                    </div>
-                    <div className="calendar-foot">
-                      <p className="calendar-disclaimer">
-                        Projected from your billing dates, not confirmed bank
-                        charges.
-                      </p>
-                      <button
-                        className="button secondary compact"
-                        onClick={() => setModal("workspace")}
-                      >
-                        <CalendarDays size={15} />
-                        Add to my calendar app
-                      </button>
-                    </div>
-                  </section>
+                {page === "calendar" && data && (
+                  <SubscriptionCalendar
+                    subscriptions={data.subscriptions}
+                    asOf={asOf}
+                    currency={currency}
+                    otherCurrencies={currencies.filter((c) => c !== currency)}
+                    onOpen={open}
+                    onBack={() => navigate("overview")}
+                    onAddToCalendar={() => setModal("workspace")}
+                  />
                 )}
                 {page === "savings" && (
                   <SavingsPage
